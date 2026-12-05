@@ -17,6 +17,7 @@ from dotenv import load_dotenv
 from ingestion.chunker import chunk_text
 from ingestion.loaders import load_documents_from_directory
 from retrieval.embeddings import OpenAIEmbedder, batch_embeddings
+from retrieval.openai_client import MissingApiKeyError
 from retrieval.store import LocalVectorStore
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
@@ -40,18 +41,24 @@ def run(
         "-o",
         help="Path to write the vector store JSON file.",
     ),
-    embedding_model: str = typer.Option(
-        "text-embedding-3-small", help="OpenAI embedding model to use."
+    embedding_model: Optional[str] = typer.Option(
+        None,
+        help="OpenAI embedding model to use. Defaults to $EMBEDDING_MODEL, else text-embedding-3-small.",
     ),
     chunk_size: int = typer.Option(500, help="Number of words per chunk."),
     overlap: int = typer.Option(50, help="Number of overlapping words between chunks."),
     batch_size: int = typer.Option(16, help="Number of chunks to embed per API call."),
 ) -> None:
     load_dotenv()
+    try:
+        embedder = OpenAIEmbedder(model=embedding_model)
+    except MissingApiKeyError as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1)
+
     docs = load_documents_from_directory(input_dir)
     typer.echo(f"Loaded {len(docs)} documents from {input_dir}.")
 
-    embedder = OpenAIEmbedder(model=embedding_model)
     store = LocalVectorStore()
 
     total_chunks = 0

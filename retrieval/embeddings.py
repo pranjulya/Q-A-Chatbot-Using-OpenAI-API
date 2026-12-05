@@ -3,15 +3,15 @@ from __future__ import annotations
 
 from typing import Iterable, List, Sequence
 
-from openai import OpenAI
+from retrieval.openai_client import default_embedding_model, get_openai_client
 
 
 class OpenAIEmbedder:
     """Thin wrapper around the OpenAI embeddings API."""
 
-    def __init__(self, model: str = "text-embedding-3-small") -> None:
-        self.model = model
-        self.client = OpenAI()
+    def __init__(self, model: str | None = None) -> None:
+        self.model = model or default_embedding_model()
+        self.client = get_openai_client()
 
     def embed_documents(self, texts: Sequence[str]) -> List[List[float]]:
         if not texts:

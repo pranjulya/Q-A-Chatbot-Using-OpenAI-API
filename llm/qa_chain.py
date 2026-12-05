@@ -5,9 +5,8 @@ import json
 from dataclasses import dataclass
 from typing import List, Sequence
 
-from openai import OpenAI
-
 from retrieval.embeddings import OpenAIEmbedder
+from retrieval.openai_client import default_chat_model, get_openai_client
 from retrieval.store import LocalVectorStore, StoreRecord
 
 DEFAULT_SYSTEM_PROMPT = (
@@ -29,14 +28,14 @@ class QaChain:
         self,
         vector_store: LocalVectorStore,
         embedder: OpenAIEmbedder,
-        chat_model: str = "gpt-4o-mini",
+        chat_model: str | None = None,
         system_prompt: str = DEFAULT_SYSTEM_PROMPT,
     ) -> None:
         self.vector_store = vector_store
         self.embedder = embedder
-        self.chat_model = chat_model
+        self.chat_model = chat_model or default_chat_model()
         self.system_prompt = system_prompt
-        self.client = OpenAI()
+        self.client = get_openai_client()
 
     def _format_context(self, sources: Sequence[tuple[float, StoreRecord]]) -> str:
         formatted = []
@@ -71,7 +70,6 @@ class QaChain:
                 model=self.chat_model,
                 messages=[{"role": "user", "content": prompt}],
                 response_format={"type": "json_object"},
-                temperature=0.0,
             )
             scores = json.loads(response.choices[0].message.content)
 
@@ -122,7 +120,6 @@ class QaChain:
         response = self.client.chat.completions.create(
             model=self.chat_model,
             messages=messages,
-            temperature=0.2,
         )
         answer = response.choices[0].message.content.strip()
         return QaResult(answer=answer, sources=list(final_matches))
