@@ -19,6 +19,11 @@ from ingestion.chunker import chunk_text
 from ingestion.loaders import LOADERS
 from llm.qa_chain import QaChain
 from retrieval.embeddings import OpenAIEmbedder
+from retrieval.openai_client import (
+    MissingApiKeyError,
+    default_chat_model,
+    default_embedding_model,
+)
 from retrieval.store import LocalVectorStore, StoreRecord
 
 
@@ -50,12 +55,16 @@ def process_uploaded_files(
                 continue
             text = loader(path)
             chunks = chunk_text(text, chunk_size=chunk_size, overlap=overlap)
-            for chunk in chunks:
+            for idx, chunk in enumerate(chunks):
                 records.append(
                     StoreRecord(
                         text=chunk,
                         embedding=[],  # Will be embedded in batch
-                        metadata={"source": uploaded_file.name},
+                        metadata={
+                            "source": uploaded_file.name,
+                            "name": uploaded_file.name,
+                            "chunk_index": str(idx),
+                        },
                     )
                 )
 
@@ -102,10 +111,10 @@ def run() -> None:
     default_vector_path = "data/processed/index.json"
     vector_path_str = sidebar.text_input("Vector store path", value=default_vector_path)
     embedding_model = sidebar.text_input(
-        "Embedding model", value=st.session_state.get("embedding_model", "text-embedding-3-small")
+        "Embedding model", value=st.session_state.get("embedding_model", default_embedding_model())
     )
     chat_model = sidebar.text_input(
-        "Chat model", value=st.session_state.get("chat_model", "gpt-4o-mini")
+        "Chat model", value=st.session_state.get("chat_model", default_chat_model())
     )
     top_k = sidebar.slider("Top K context chunks", min_value=1, max_value=10, value=3)
     rerank = sidebar.checkbox("Enable Re-ranking", value=False)
@@ -120,21 +129,30 @@ def run() -> None:
     if uploaded_files:
         st.session_state["uploaded_files"] = uploaded_files
         chunk_size = sidebar.slider("Chunk size", min_value=100, max_value=2000, value=500)
-        overlap = sidebar.slider("Overlap", min_value=0, max_value=500, value=50)
+        # Overlap must stay below the chunk size or chunking raises ValueError.
+        max_overlap = min(500, chunk_size - 1)
+        overlap = sidebar.slider(
+            "Overlap", min_value=0, max_value=max_overlap, value=min(50, max_overlap)
+        )
 
         if sidebar.button("Process Uploaded Files"):
-            with st.spinner("Processing documents..."):
-                store = process_uploaded_files(
-                    uploaded_files,
-                    embedding_model=embedding_model,
-                    chunk_size=chunk_size,
-                    overlap=overlap,
-                )
-                embedder = OpenAIEmbedder(model=embedding_model)
-                chain = QaChain(vector_store=store, embedder=embedder, chat_model=chat_model)
-                st.session_state["chain"] = chain
-                st.session_state["_store_size"] = len(store)
-                st.sidebar.success(f"Processed {len(store)} chunks from uploaded files.")
+            try:
+                with st.spinner("Processing documents..."):
+                    store = process_uploaded_files(
+                        uploaded_files,
+                        embedding_model=embedding_model,
+                        chunk_size=chunk_size,
+                        overlap=overlap,
+                    )
+                    embedder = OpenAIEmbedder(model=embedding_model)
+                    chain = QaChain(vector_store=store, embedder=embedder, chat_model=chat_model)
+                    st.session_state["chain"] = chain
+                    st.session_state["_store_size"] = len(store)
+                    st.sidebar.success(f"Processed {len(store)} chunks from uploaded files.")
+            except MissingApiKeyError as exc:
+                st.error(str(exc))
+            except Exception as exc:  # pragma: no cover - UI feedback
+                st.error(f"Could not process the uploaded files: {exc}")
         chain = st.session_state.get("chain")
 
     elif vector_path.exists():
@@ -154,6 +172,8 @@ def run() -> None:
                     embedding_model,
                     chat_model,
                 )
+            except MissingApiKeyError as exc:
+                st.error(str(exc))
             except FileNotFoundError:
                 st.error("Vector store file not found. Run the ingestion script first.")
             except Exception as exc:  # pragma: no cover - UI feedback
@@ -161,7 +181,7 @@ def run() -> None:
         chain = st.session_state.get("chain")
     else:
         st.warning(
-            "Vector store file not found. Run `python scripts/ingest.py data/raw --output data/processed/index.json` "
+            "Vector store file not found. Run `python3 -m scripts.ingest run data/raw --output data/processed/index.json` "
             "or upload documents to start."
         )
 
