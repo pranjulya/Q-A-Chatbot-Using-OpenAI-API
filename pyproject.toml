@@ -8,8 +8,8 @@ version = "0.1.0"
 description = "Retrieval-augmented Q&A chatbot over your own documents (OpenAI embeddings, Streamlit UI, Typer CLI)"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.9"
-# Keep in sync with requirements.txt
+requires-python = ">=3.11"
+# Minimum versions; requirements.txt pins the exact versions the project is tested with.
 dependencies = [
   "openai>=1.12.0",
   "python-dotenv>=1.0.0",
