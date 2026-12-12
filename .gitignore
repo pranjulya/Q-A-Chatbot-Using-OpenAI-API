@@ -97,7 +97,10 @@ venv.bak/
 
 # Streamlit
 streamlit.log
-!test.txt
+
+# Generated vector stores (keep the folder via .gitkeep)
+data/processed/*
+!data/processed/.gitkeep
 
 # IDEs
 .idea/
